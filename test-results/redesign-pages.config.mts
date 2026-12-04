@@ -1,0 +1,1 @@
+export default { testDir: '../tests/e2e', testMatch: ['mock.pw.ts','notes.pw.ts','drive-sync.pw.ts'], outputDir: './redesign-pages', timeout: 60000, use: { baseURL: 'http://127.0.0.1:4186', channel: 'chrome' } }
