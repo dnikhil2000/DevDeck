@@ -261,7 +261,7 @@ onBeforeUnmount(() => {
           id="overview-title"
           class="max-w-[17ch] text-3xl leading-tight font-semibold tracking-[-0.045em] sm:text-5xl"
         >
-          Your developer workspace
+          Development workspace
         </h1>
         <UButton
           size="sm"
