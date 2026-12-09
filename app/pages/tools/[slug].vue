@@ -17,6 +17,14 @@ onMounted(() => {
 const Workspace = defineAsyncComponent(
   () => import('~/modules/toolbox/components/ToolWorkspace.vue'),
 )
+const PdfFormEditor = defineAsyncComponent(
+  () => import('~/modules/toolbox/components/PdfFormEditor.vue'),
+)
+const hasSocialImage = computed(
+  () =>
+    tool.value &&
+    !['web-code-runner', 'pdf-form-editor'].includes(tool.value.slug),
+)
 const WebCodeRunner = defineAsyncComponent(
   () => import('~/modules/toolbox/components/WebCodeRunner.vue'),
 )
@@ -27,15 +35,14 @@ useSeoMeta({
   ogTitle: () => tool.value?.title + ' · DevDeck',
   ogDescription: () => tool.value?.description,
   ogImage: () =>
-    tool.value && tool.value.slug !== 'web-code-runner'
+    hasSocialImage.value && tool.value
       ? url
         ? new URL('/og/' + tool.value.slug + '.png', url).href
         : '/og/' + tool.value.slug + '.png'
       : undefined,
   ogImageWidth: 1200,
   ogImageHeight: 630,
-  twitterCard: () =>
-    tool.value?.slug === 'web-code-runner' ? 'summary' : 'summary_large_image',
+  twitterCard: () => (hasSocialImage.value ? 'summary_large_image' : 'summary'),
 })
 </script>
 <template>
@@ -43,7 +50,7 @@ useSeoMeta({
     v-if="tool"
     :class="tool.slug === 'web-code-runner' ? 'space-y-3' : 'space-y-7'"
   >
-    <header v-if="tool.slug !== 'web-code-runner'" class="space-y-2">
+    <header v-if="hasSocialImage" class="space-y-2">
       <NuxtLink
         to="/tools"
         class="text-sm font-medium text-primary hover:underline"
@@ -54,6 +61,7 @@ useSeoMeta({
     </header>
     <ClientOnly>
       <WebCodeRunner v-if="tool.slug === 'web-code-runner'" />
+      <PdfFormEditor v-else-if="tool.slug === 'pdf-form-editor'" />
       <Workspace
         v-else
         :slug="tool.slug"
@@ -69,7 +77,7 @@ useSeoMeta({
       <p class="mt-1">{{ tool.answer }}</p>
     </details>
     <section
-      v-else
+      v-else-if="tool.slug !== 'pdf-form-editor'"
       aria-labelledby="tool-faq"
       class="max-w-2xl space-y-2 border-t border-default pt-5"
     >

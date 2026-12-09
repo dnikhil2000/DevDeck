@@ -1,5 +1,16 @@
 export const toolCatalog = [
   {
+    slug: 'pdf-form-editor',
+    title: 'PDF Form Editor',
+    icon: 'i-lucide-file-pen-line',
+    description:
+      'Turn a PDF into a fillable form and edit its interactive fields in your browser.',
+    input: 'Prepare a fillable PDF form',
+    sample: '',
+    question: 'Where are my documents processed?',
+    answer: 'DevDeck opens, edits, and exports your PDF in your browser.',
+  },
+  {
     slug: 'web-code-runner',
     title: 'HTML, CSS & JavaScript runner',
     icon: 'i-lucide-code-xml',
@@ -130,7 +141,10 @@ export const toolCatalog = [
 ] as const
 
 export type ToolSlug = (typeof toolCatalog)[number]['slug']
-export type WorkspaceToolSlug = Exclude<ToolSlug, 'web-code-runner'>
+export type WorkspaceToolSlug = Exclude<
+  ToolSlug,
+  'web-code-runner' | 'pdf-form-editor'
+>
 export function findTool(slug: string) {
   return toolCatalog.find((tool) => tool.slug === slug)
 }

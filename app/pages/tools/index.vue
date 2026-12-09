@@ -19,10 +19,12 @@ const categories = [
   'Date & time',
   'Generate',
   'Code',
+  'Documents',
 ] as const
 type Category = (typeof categories)[number]
 const categoryByTool: Record<ToolSlug, Exclude<Category, 'All tools'>> = {
   'web-code-runner': 'Code',
+  'pdf-form-editor': 'Documents',
   'json-formatter': 'Format & convert',
   'jwt-decoder': 'Inspect & compare',
   base64: 'Format & convert',
@@ -35,6 +37,10 @@ const categoryByTool: Record<ToolSlug, Exclude<Category, 'All tools'>> = {
   'text-diff': 'Inspect & compare',
 }
 const details: Record<ToolSlug, [string, string]> = {
+  'pdf-form-editor': [
+    'Add and edit interactive fields on existing or blank PDFs.',
+    'acrobat prepare form fillable pdf document checkbox dropdown',
+  ],
   'web-code-runner': [
     'Run HTML, CSS, and JavaScript in a live preview.',
     'frontend web editor compiler html css js sandbox',
