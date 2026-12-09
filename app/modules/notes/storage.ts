@@ -1,7 +1,10 @@
 import { getDatabase } from '~/utils/database'
 import { metadata, unusedImages, type Note } from '~~/shared/notes'
-export async function saveNotes(rows: Note[], expected = rows) {
-  const db = getDatabase()
+export async function saveNotes(
+  rows: Note[],
+  expected = rows,
+  db = getDatabase(),
+) {
   return db.transaction('rw', db.notes, async () => {
     const saved = []
     const previousById = new Map(expected.map((row) => [row.id, row]))
@@ -42,7 +45,11 @@ export async function saveNotes(rows: Note[], expected = rows) {
           const parentId: string | null = parent.parentId
           if (!parentId) break
           parent = live.get(parentId)
-          if (!parent || parent.kind !== 'folder' || parent.deletedAt !== null)
+          if (
+            !parent ||
+            parent.kind !== 'folder' ||
+            parent.deletedAt !== null
+          )
             throw new Error(
               'The parent folder changed in another tab. Try the action again.',
             )
@@ -54,16 +61,22 @@ export async function saveNotes(rows: Note[], expected = rows) {
     return saved
   })
 }
+export function noteDraftPrefix(db: ReturnType<typeof getDatabase>) {
+  return db.name === 'DevDeck'
+    ? 'devdeck.notes.draft.'
+    : 'devdeck.notes.draft-' + db.name + '.'
+}
+
 export async function cleanNoteImages() {
   const db = getDatabase()
   return db.transaction('rw', db.notes, db.noteImages, async () => {
     const drafts = Object.keys(localStorage)
-      .filter((key) => key.startsWith('devdeck.notes.draft.'))
+      .filter((key) => key.startsWith(noteDraftPrefix(db)))
       .flatMap((key) => {
         try {
-          return [JSON.parse(localStorage.getItem(key) || '{}').content].filter(
-            Boolean,
-          )
+          return [
+            JSON.parse(localStorage.getItem(key) || '{}').content,
+          ].filter(Boolean)
         } catch {
           return []
         }

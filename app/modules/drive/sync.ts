@@ -25,6 +25,7 @@ export interface SyncState {
   lastSync?: number
   base: Record<string, SyncBase>
   journals: Record<string, SyncChange[]>
+  browserBase?: Record<string, SyncBase>
 }
 export interface Conflict {
   key: string
@@ -42,8 +43,14 @@ export async function syncDrive(
   account: string,
   signal: AbortSignal,
   canApply: () => boolean,
+  db = getDatabase(),
+  browserDb?: ReturnType<typeof getDatabase>,
 ) {
-  const db = getDatabase()
+  const browser = browserDb
+    ? await browserDb.transaction('r', dataTables(browserDb), () =>
+        snapshot(browserDb),
+      )
+    : undefined
   // Capture the connection and workspace together so a local clear in a
   // different tab cannot be misinterpreted as a collection of cloud deletes.
   const { state, original } = await db.transaction(
@@ -76,7 +83,9 @@ export async function syncDrive(
     const journal = journalSchema.parse(
       JSON.parse(await (await client.download(file, maxJournal)).text()),
     )
-    journal.changes.forEach((change) => validateValue(change.key, change.value))
+    journal.changes.forEach((change) =>
+      validateValue(change.key, change.value),
+    )
     state.journals[file.id] = journal.changes
   }
   const outgoing = changesSince(original.values, state.base, () =>
@@ -84,11 +93,17 @@ export async function syncDrive(
   ).filter(
     (change) => !change.key.startsWith('image:') || change.value !== null,
   )
-  for (const change of outgoing) {
+  const browserChanges = browser
+    ? changesSince(browser.values, state.browserBase ?? {}, () =>
+        crypto.randomUUID(),
+      ).filter((change) => change.value !== null)
+    : []
+  const changes = [...outgoing, ...browserChanges]
+  for (const change of changes) {
     validateValue(change.key, change.value)
     if (!change.key.startsWith('image:') || change.value === null) continue
     const id = change.key.slice(6)
-    const image = original.images.get(id)
+    const image = original.images.get(id) ?? browser?.images.get(id)
     if (!knownImages.has(id) && image)
       knownImages.set(id, await client.upload(imagePrefix + id, image.blob))
   }
@@ -102,12 +117,15 @@ export async function syncDrive(
     })
     if (blob.size > maxJournal)
       throw new Error('A workspace record is too large to sync.')
-    const file = await client.upload(journalPrefix + crypto.randomUUID(), blob)
+    const file = await client.upload(
+      journalPrefix + crypto.randomUUID(),
+      blob,
+    )
     state.journals[file.id] = batch
     batch = []
   }
   let bytes = 0
-  for (const change of outgoing) {
+  for (const change of changes) {
     const size = new TextEncoder().encode(JSON.stringify(change)).length + 1
     if (batch.length >= 250 || bytes + size > maxJournal - 1024) {
       await uploadBatch()
@@ -298,6 +316,14 @@ export async function syncDrive(
           base.value = materialized.values.get(key) ?? null
       }
       signal.throwIfAborted()
+      if (browserChanges.length) {
+        state.browserBase ??= {}
+        for (const change of browserChanges)
+          state.browserBase[change.key] = {
+            value: change.value,
+            heads: [change.id],
+          }
+      }
       state.lastSync = Date.now()
       await db.driveSync.put(state)
       return applied

@@ -3,8 +3,12 @@ import type { CommandPaletteGroup, TreeItem } from '@nuxt/ui'
 import type { JSONContent } from '@tiptap/core'
 import { liveQuery } from 'dexie'
 import NoteEditor from './NoteEditor.vue'
-import { saveNotes } from './storage'
-import { noteTemplates, templateDocument, type NoteTemplate } from './templates'
+import { noteDraftPrefix, saveNotes } from './storage'
+import {
+  noteTemplates,
+  templateDocument,
+  type NoteTemplate,
+} from './templates'
 import { getDatabase, openDatabase } from '~/utils/database'
 import { rememberOverviewItem } from '~/utils/overview-activity'
 import {
@@ -17,6 +21,7 @@ import {
 import type { NoteMatch } from '~~/shared/note-search'
 
 const route = useRoute()
+const db = getDatabase()
 const standalone = computed(() => route.query.view === 'note')
 const toast = useToast()
 const rows = shallowRef<Note[]>([])
@@ -57,11 +62,12 @@ const worker = new Worker(new URL('./search.worker.ts', import.meta.url), {
 const channel =
   typeof BroadcastChannel === 'undefined'
     ? undefined
-    : new BroadcastChannel('devdeck-notes')
-const draftPrefix = 'devdeck.notes.draft.'
+    : new BroadcastChannel('devdeck-notes:' + db.name)
+const draftPrefix = noteDraftPrefix(db)
 let draftSession: string = crypto.randomUUID()
 try {
-  draftSession = sessionStorage.getItem('devdeck.notes.session') || draftSession
+  draftSession =
+    sessionStorage.getItem('devdeck.notes.session') || draftSession
   sessionStorage.setItem('devdeck.notes.session', draftSession)
 } catch {
   // The session key is only used for recovery.
@@ -76,7 +82,9 @@ let request = 0
 const live = computed(() =>
   rows.value.filter((item) => item.deletedAt === null),
 )
-const notes = computed(() => live.value.filter((item) => item.kind === 'note'))
+const notes = computed(() =>
+  live.value.filter((item) => item.kind === 'note'),
+)
 const switcherGroups = computed<CommandPaletteGroup[]>(() => {
   const ordered = [...notes.value].sort((a, b) => b.updatedAt - a.updatedAt)
   const availableIds = new Set(ordered.map(({ id }) => id))
@@ -118,7 +126,9 @@ const trash = computed(() =>
 const tags = computed(() =>
   [...new Set(live.value.flatMap((item) => item.tags))].sort(),
 )
-const byId = computed(() => new Map(rows.value.map((item) => [item.id, item])))
+const byId = computed(
+  () => new Map(rows.value.map((item) => [item.id, item])),
+)
 const pinnedNotes = computed(() =>
   notes.value.filter(
     (note) => note.pinned && (!tag.value || note.tags.includes(tag.value)),
@@ -211,7 +221,9 @@ function updateRows(next: Note[]) {
   }
   worker.postMessage({
     rows: changed,
-    removed: rows.value.filter((row) => !ids.has(row.id)).map((row) => row.id),
+    removed: rows.value
+      .filter((row) => !ids.has(row.id))
+      .map((row) => row.id),
   })
   rows.value = next
   if (query.value) search()
@@ -284,9 +296,12 @@ function announce() {
 }
 async function change(items: Note[], expected = items) {
   try {
-    const saved = await saveNotes(items, expected)
+    const saved = await saveNotes(items, expected, db)
     const changed = new Map(saved.map((row) => [row.id, row]))
-    updateRows([...rows.value.filter((row) => !changed.has(row.id)), ...saved])
+    updateRows([
+      ...rows.value.filter((row) => !changed.has(row.id)),
+      ...saved,
+    ])
     announce()
     return true
   } catch (failure) {
@@ -447,7 +462,6 @@ async function restore(id: string) {
 }
 async function emptyTrash() {
   if (!window.confirm('Permanently delete all items in Trash?')) return
-  const db = getDatabase()
   await db.transaction('rw', db.notes, async () => {
     const deleted = (await db.notes.toArray()).filter(
       (row) => row.deletedAt !== null,
@@ -475,7 +489,8 @@ async function duplicate(row: Note) {
     revision: 0,
     createdAt: Date.now(),
   }))
-  if ((await change(copies, [])) && row.kind === 'note') open(ids.get(row.id)!)
+  if ((await change(copies, [])) && row.kind === 'note')
+    open(ids.get(row.id)!)
 }
 async function drop(target?: Note, before = false) {
   const id = dragging.value
@@ -589,7 +604,7 @@ onMounted(async () => {
   window.addEventListener('pagehide', flush)
   document.addEventListener('visibilitychange', onHidden)
   try {
-    const db = await openDatabase()
+    await openDatabase(db)
     updateRows(await db.notes.toArray())
     try {
       const layout = JSON.parse(
@@ -662,7 +677,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-4" :class="{ 'mx-auto max-w-5xl': standalone || focus }">
+  <div
+    class="space-y-4"
+    :class="{ 'mx-auto max-w-5xl': standalone || focus }"
+  >
     <div
       v-if="!standalone"
       class="notes-action-bar workspace-toolbar flex flex-wrap items-center justify-between gap-3"
@@ -746,7 +764,9 @@ onBeforeUnmount(() => {
     <p v-if="error" role="alert" class="text-error">{{ error }}</p>
     <div
       class="grid min-h-[70vh] gap-4"
-      :class="focus || standalone ? '' : 'lg:grid-cols-[16.5rem_minmax(0,1fr)]'"
+      :class="
+        focus || standalone ? '' : 'lg:grid-cols-[16.5rem_minmax(0,1fr)]'
+      "
     >
       <Teleport
         v-if="!focus && !standalone && (!mobile || libraryTarget)"
@@ -984,7 +1004,10 @@ onBeforeUnmount(() => {
                 @click="splitFromMenu"
                 >Open in split</UButton
               >
-              <UButton size="xs" color="error" @click="remove(byId.get(menu)!)"
+              <UButton
+                size="xs"
+                color="error"
+                @click="remove(byId.get(menu)!)"
                 >Delete</UButton
               >
             </div>

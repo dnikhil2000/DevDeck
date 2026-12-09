@@ -1,18 +1,8 @@
 <script setup lang="ts">
 import { exportSyncData } from './data'
 const { $driveSync: drive } = useNuxtApp()
-const {
-  available,
-  account,
-  status,
-  busy,
-  lastSync,
-  conflicts,
-  needsConfirmation,
-  configured,
-  persistent,
-} = drive
-const approved = ref(false)
+const { account, status, busy, lastSync, conflicts, configured, persistent } =
+  drive
 const online = ref(navigator.onLine)
 const exporting = ref(false)
 const exportError = ref('')
@@ -21,9 +11,6 @@ useEventListener(window, 'online', () => {
 })
 useEventListener(window, 'offline', () => {
   online.value = false
-})
-watch(account, () => {
-  approved.value = false
 })
 function download(blob: Blob, name: string) {
   const link = document.createElement('a')
@@ -61,8 +48,8 @@ async function exportWorkspace() {
     >
     <div class="space-y-3 text-sm">
       <p v-if="!configured" class="text-muted">
-        This deployment has not configured Google Drive sync. Workspace data is
-        stored in this browser.
+        This deployment has not configured Google Drive sync. Workspace data
+        is stored in this browser.
       </p>
       <template v-else>
         <p>
@@ -75,41 +62,14 @@ async function exportWorkspace() {
           Connected to <strong>{{ account }}</strong>
         </p>
         <p v-if="!online" class="text-warning">
-          You are offline. Continue working locally.
+          You are offline. Sync resumes when you reconnect.
         </p>
         <p v-if="status" role="status">{{ status }}</p>
         <p v-if="lastSync" class="text-muted">
           Last synced {{ new Date(lastSync).toLocaleString() }}
         </p>
-        <UCheckbox
-          v-if="needsConfirmation"
-          v-model="approved"
-          label="Merge this device with the selected Google Drive."
-        />
         <div class="flex flex-wrap gap-2">
-          <UButton
-            v-if="!available"
-            :loading="busy"
-            :disabled="!online"
-            @click="drive.prepare"
-            >Set up Google Drive</UButton
-          >
-          <UButton
-            v-else-if="!account"
-            :loading="busy"
-            :disabled="!online"
-            @click="drive.connect"
-            >{{
-              persistent ? 'Sign in with Google' : 'Connect Google Drive'
-            }}</UButton
-          >
-          <UButton
-            v-else-if="needsConfirmation"
-            :loading="busy"
-            :disabled="!approved || !online"
-            @click="drive.confirm"
-            >Enable sync</UButton
-          >
+          <UButton v-if="!account" to="/login">Connect Google Drive</UButton>
           <UButton
             v-else
             :loading="busy"
@@ -118,11 +78,13 @@ async function exportWorkspace() {
             >Sync now</UButton
           >
           <UButton
-            v-if="account || (persistent && status.includes('sign out again'))"
+            v-if="
+              account || (persistent && status.includes('sign out again'))
+            "
             color="neutral"
             variant="outline"
             @click="drive.disconnect"
-            >{{ persistent ? 'Sign out' : 'Disconnect this session' }}</UButton
+            >Sign out of Google Drive</UButton
           >
           <UButton
             v-if="conflicts.length"

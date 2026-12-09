@@ -6,17 +6,76 @@ import {
   googleIdentity,
 } from '~/modules/drive/transport'
 import { locked, syncDrive, type Conflict } from '~/modules/drive/sync'
-import { getDatabase, readSettings } from '~/utils/database'
+import {
+  readSettings,
+  selectWorkspaceDatabase,
+  workspaceDatabase,
+} from '~/utils/database'
 import {
   forgetBrowserDrive,
   readBrowserDrive,
   rememberBrowserDrive,
 } from '~/modules/drive/browser-session'
 
-export default defineNuxtPlugin(() => {
+export default defineNuxtPlugin(async () => {
   const clientId = String(useRuntimeConfig().public.googleDriveClientId)
   const route = useRoute()
   const mode = useColorMode()
+  const workspace = useState('devdeck-workspace', () => 'browser')
+  const toolHandoff = useState('toolbox-handoff')
+  const legacy = workspaceDatabase('DevDeck')
+  const legacyLink = await legacy.driveSync.get('workspace').catch(() => null)
+  const browserDb =
+    legacyLink === undefined ? legacy : workspaceDatabase('DevDeck-Browser')
+  selectWorkspaceDatabase(browserDb)
+  let driveDb: ReturnType<typeof workspaceDatabase> | undefined
+  let importBrowser = false
+  const signedOutKey = 'devdeck.drive.signed-out'
+  function setSignedOut(signedOut: boolean) {
+    try {
+      if (signedOut) localStorage.setItem(signedOutKey, '1')
+      else localStorage.removeItem(signedOutKey)
+    } catch {
+      /* storage may be blocked */
+    }
+  }
+  function isSignedOut() {
+    try {
+      return localStorage.getItem(signedOutKey) === '1'
+    } catch {
+      return false
+    }
+  }
+  const mergeKey = 'devdeck.drive.browser-merge'
+  function browserMerge() {
+    try {
+      return sessionStorage.getItem(mergeKey)
+    } catch {
+      return null
+    }
+  }
+
+  function markBrowserMerge(phase?: 'started' | 'pending') {
+    try {
+      if (phase) sessionStorage.setItem(mergeKey, phase)
+      else sessionStorage.removeItem(mergeKey)
+    } catch {
+      /* the current tab can still finish the merge */
+    }
+  }
+
+  function showWorkspace(db: typeof browserDb) {
+    selectWorkspaceDatabase(db)
+    const nextWorkspace = db === browserDb ? 'browser' : db.name
+    if (workspace.value !== nextWorkspace) toolHandoff.value = undefined
+    workspace.value = nextWorkspace
+    void readSettings(db)
+      .then((settings) => {
+        if (workspace.value === (db === browserDb ? 'browser' : db.name))
+          mode.preference = settings.theme
+      })
+      .catch(() => {})
+  }
   const account = ref('')
   const status = ref('')
   const busy = ref(false)
@@ -24,12 +83,14 @@ export default defineNuxtPlugin(() => {
   const conflicts = shallowRef<Conflict[]>([])
   const available = ref(false)
   const persistent = ref(false)
-  const needsConfirmation = ref(false)
+  const initialized = ref(false)
   let identity: Awaited<ReturnType<typeof googleIdentity>> | undefined
   let auth: Awaited<ReturnType<typeof authorize>> | undefined
   let controller: AbortController | undefined
   let session = 0
   let accountId = ''
+  let accountEmail = ''
+  let expiryTimer: ReturnType<typeof setTimeout> | undefined
   const retryAfter = ref(0)
   const accountEvents =
     typeof BroadcastChannel === 'undefined'
@@ -40,7 +101,10 @@ export default defineNuxtPlugin(() => {
 
   function sessionRequest<T>(method: 'POST' | 'DELETE') {
     const request = () =>
-      $fetch<T>('/api/drive-auth/session', { method, headers: sessionHeaders })
+      $fetch<T>('/api/drive-auth/session', {
+        method,
+        headers: sessionHeaders,
+      })
     return navigator.locks
       ? navigator.locks.request('devdeck-google-auth', request)
       : request()
@@ -79,22 +143,29 @@ export default defineNuxtPlugin(() => {
     controller?.abort()
     controller = undefined
     auth = undefined
+    clearTimeout(expiryTimer)
+    driveDb = undefined
+    importBrowser = false
+    markBrowserMerge()
+    showWorkspace(browserDb)
     available.value = persistent.value || Boolean(identity)
     accountId = ''
     account.value = ''
-    needsConfirmation.value = false
+    accountEmail = ''
     conflicts.value = []
     lastSync.value = undefined
     retryAfter.value = 0
     busy.value = false
-    status.value = 'Disconnected. Local and Drive copies were kept.'
+    status.value =
+      'Using this browser. Your Drive data is saved in Google Drive.'
   }
   async function disconnect() {
+    setSignedOut(true)
     clearConnection()
+    accountEvents?.postMessage('signed-out')
     if (!persistent.value) return true
     try {
       await sessionRequest('DELETE')
-      accountEvents?.postMessage('signed-out')
       return true
     } catch {
       status.value =
@@ -102,28 +173,54 @@ export default defineNuxtPlugin(() => {
       return false
     }
   }
-  async function acceptConnection(result: Auth, current: number) {
+  function scheduleExpiry() {
+    clearTimeout(expiryTimer)
+    if (!auth) return
+    expiryTimer = setTimeout(
+      () => {
+        if (persistent.value && navigator.onLine && !busy.value) void sync()
+        else if (auth && Date.now() >= auth.expiresAt) {
+          clearConnection()
+          status.value =
+            'Google authorization expired. Sign in again to continue syncing.'
+        }
+      },
+      Math.max(0, auth.expiresAt - Date.now()),
+    )
+  }
+
+  async function acceptConnection(
+    result: Auth,
+    current: number,
+    mergeBrowser: boolean,
+  ) {
     if (current !== session) return
     const next = new AbortController()
     controller = next
     const profile = await driveClient(result.token, next.signal).account()
-    const existing = await getDatabase().driveSync.get('workspace')
     if (current !== session) return
-    if (existing && existing.account !== profile.id) {
-      await disconnect()
-      status.value =
-        'Select the Google account already linked to this browser workspace.'
-      return
-    }
+    const db =
+      legacyLink?.account === profile.id
+        ? legacy
+        : workspaceDatabase('DevDeck-Drive-' + encodeURIComponent(profile.id))
+    await locked(async () => {
+      if (current !== session) return
+      if (!(await db.driveSync.get('workspace')))
+        await db.driveSync.put({
+          id: 'workspace',
+          account: profile.id,
+          base: {},
+          journals: {},
+        })
+    })
+    if (current !== session) return
     auth = result
+    driveDb = db
+    importBrowser = mergeBrowser
     available.value = true
     accountId = profile.id
-    account.value = profile.email
-    lastSync.value = existing?.lastSync
-    needsConfirmation.value = !existing
-    if (!existing)
-      status.value =
-        'Confirm to merge this browser workspace with the selected Google Drive.'
+    accountEmail = profile.email
+    scheduleExpiry()
   }
   async function restoreBrowserConnection(current: number) {
     let saved: Auth | undefined
@@ -134,7 +231,7 @@ export default defineNuxtPlugin(() => {
     }
     if (!saved) return
     try {
-      await acceptConnection(saved, current)
+      await acceptConnection(saved, current, browserMerge() === 'pending')
     } catch (error) {
       if (current !== session) return
       if (error instanceof DriveError && error.status === 401) {
@@ -147,7 +244,11 @@ export default defineNuxtPlugin(() => {
     }
   }
   async function restoreConnection() {
-    if (busy.value || auth || !navigator.onLine) return
+    if (busy.value || auth) return
+    if (!navigator.onLine) {
+      initialized.value = true
+      return
+    }
     const current = session
     busy.value = true
     try {
@@ -160,16 +261,29 @@ export default defineNuxtPlugin(() => {
       )
       if (current !== session) return
       persistent.value = result?.persistent === true
-      if (!persistent.value) await restoreBrowserConnection(current)
-      else {
+      if (!persistent.value) {
+        if (!isSignedOut()) await restoreBrowserConnection(current)
+      } else {
         try {
           forgetBrowserDrive(window.sessionStorage)
         } catch {
           /* storage may be blocked */
         }
         available.value = true
-        if (result.auth) await acceptConnection(result.auth, current)
-        else if (result.expired)
+        const redirectFinished =
+          route.path === '/login' && route.query.drive === 'connected'
+        const signedIn = redirectFinished && browserMerge() === 'started'
+        if (result.auth && (!isSignedOut() || signedIn)) {
+          await acceptConnection(
+            result.auth,
+            current,
+            signedIn || browserMerge() === 'pending',
+          )
+          if (current === session && auth && signedIn) {
+            setSignedOut(false)
+            markBrowserMerge('pending')
+          }
+        } else if (result.expired)
           status.value =
             'Google authorization expired. Sign in with Google again.'
         else if (typeof route.query.drive === 'string') {
@@ -224,24 +338,41 @@ export default defineNuxtPlugin(() => {
             ? error.message
             : 'Could not restore Google sign-in.'
     } finally {
+      initialized.value = true
       if (current === session) busy.value = false
     }
-    if (current === session && auth && !needsConfirmation.value) await sync()
+    if (current === session && auth) await sync()
+    if (
+      route.path === '/login' &&
+      !persistent.value &&
+      !available.value &&
+      !auth
+    )
+      await prepare()
   }
   async function connect() {
     if (busy.value) return
+    if (auth) {
+      await sync()
+      return
+    }
     if (persistent.value) {
+      markBrowserMerge('started')
+      busy.value = true
       window.location.assign('/api/drive-auth/start')
       return
     }
+    if (!identity) await prepare()
     if (!identity || !clientId) return
     const current = ++session
     busy.value = true
     status.value = ''
     try {
       const result = await authorize(identity, clientId)
-      await acceptConnection(result, current)
+      await acceptConnection(result, current, true)
       if (current === session && auth) {
+        setSignedOut(false)
+        markBrowserMerge('pending')
         try {
           rememberBrowserDrive(window.sessionStorage, clientId, auth)
         } catch {
@@ -257,20 +388,15 @@ export default defineNuxtPlugin(() => {
     } finally {
       if (current === session) busy.value = false
     }
-    if (current === session && auth && !needsConfirmation.value) await sync()
+    if (current === session && auth) await sync()
   }
 
   async function sync() {
-    if (
-      busy.value ||
-      !auth ||
-      !controller ||
-      needsConfirmation.value ||
-      !navigator.onLine
-    )
+    if (busy.value || !auth || !controller || !driveDb || !navigator.onLine)
       return
     const current = session
     const signal = controller.signal
+    const db = driveDb
     busy.value = true
     status.value = 'Syncing workspace…'
     try {
@@ -294,30 +420,49 @@ export default defineNuxtPlugin(() => {
           return
         }
         auth = renewed
+        scheduleExpiry()
       }
       const client = driveClient(auth.token, signal)
       const path = route.path
       const id = accountId
       const result = await locked(() =>
-        syncDrive(client, id, signal, () => route.path === path),
+        syncDrive(
+          client,
+          id,
+          signal,
+          () => !account.value || route.path === path,
+          db,
+          importBrowser ? browserDb : undefined,
+        ),
       )
       if (current !== session) return
+      importBrowser = false
+      markBrowserMerge()
+      const firstSync = !account.value
+      if (firstSync) {
+        account.value = accountEmail
+        showWorkspace(db)
+      }
       lastSync.value = result.lastSync
       retryAfter.value = 0
       conflicts.value = result.conflicts
       status.value = result.conflicts.length
         ? 'Synced with conflicts. You can download the other versions.'
         : 'Workspace is synced.'
-      if (result.changed) {
-        mode.preference = (await readSettings()).theme
+      if (result.changed && !firstSync) {
+        const settings = await readSettings(db)
+        if (current !== session) return
+        mode.preference = settings.theme
         window.dispatchEvent(new Event('devdeck:drive-applied'))
       }
     } catch (error) {
       if (current !== session) return
       retryAfter.value = Date.now() + 60_000
-      if (error instanceof DriveError && error.status === 401) {
-        if (auth && persistent.value) auth.expiresAt = 0
-        else clearConnection()
+      if (
+        (error instanceof DriveError && error.status === 401) ||
+        (auth && Date.now() >= auth.expiresAt)
+      ) {
+        clearConnection()
       }
       status.value =
         error instanceof Error
@@ -326,41 +471,6 @@ export default defineNuxtPlugin(() => {
     } finally {
       if (current === session) busy.value = false
     }
-  }
-  async function confirm() {
-    if (!needsConfirmation.value || !accountId || busy.value) return
-    const current = session
-    const id = accountId
-    busy.value = true
-    try {
-      await locked(async () => {
-        if (current !== session) return
-        const db = getDatabase()
-        const existing = await db.driveSync.get('workspace')
-        if (existing && existing.account !== id)
-          throw new Error(
-            'This workspace was linked to another Google account in a different tab.',
-          )
-        if (!existing)
-          await db.driveSync.put({
-            id: 'workspace',
-            account: id,
-            base: {},
-            journals: {},
-          })
-      })
-      if (current !== session) return
-      needsConfirmation.value = false
-    } catch (error) {
-      if (current === session)
-        status.value =
-          error instanceof Error
-            ? error.message
-            : 'Could not link this workspace.'
-    } finally {
-      if (current === session) busy.value = false
-    }
-    if (current === session && !needsConfirmation.value) await sync()
   }
   function automatic() {
     if (
@@ -374,17 +484,21 @@ export default defineNuxtPlugin(() => {
   }
   {
     let uploadTimer: ReturnType<typeof setTimeout> | undefined
-    const workspacePart =
-      /^idb:\/\/DevDeck\/(notes|noteImages|mockProjects|mockData|playground|toolStates|settings)\//
-    const drivePart = 'idb://DevDeck/driveSync/'
     const onLocalWrite: Parameters<
       typeof Dexie.on.storagemutated.subscribe
     >[0] = (parts) => {
-      if (!auth || needsConfirmation.value) return
+      if (!auth || !driveDb) return
+      const prefix = 'idb://' + driveDb.name + '/'
+      const workspacePart =
+        /^(notes|noteImages|mockProjects|mockData|playground|toolStates|settings)\//
       const keys = Object.keys(parts)
       if (
-        keys.some((key) => key.startsWith(drivePart)) ||
-        !keys.some((key) => workspacePart.test(key))
+        keys.some((key) => key.startsWith(prefix + 'driveSync/')) ||
+        !keys.some(
+          (key) =>
+            key.startsWith(prefix) &&
+            workspacePart.test(key.slice(prefix.length)),
+        )
       )
         return
       clearTimeout(uploadTimer)
@@ -397,8 +511,24 @@ export default defineNuxtPlugin(() => {
       else void restoreConnection()
     })
     document.addEventListener('visibilitychange', automatic)
-    watch(() => route.path, automatic)
+    watch(
+      () => route.path,
+      (path) => {
+        if (
+          path === '/login' &&
+          initialized.value &&
+          !persistent.value &&
+          !auth
+        )
+          void prepare()
+        else automatic()
+      },
+    )
   }
+  window.addEventListener('storage', (event) => {
+    if (event.key === signedOutKey && event.newValue === '1')
+      clearConnection()
+  })
   onNuxtReady(restoreConnection)
   if (accountEvents)
     accountEvents.onmessage = (event) => {
@@ -409,17 +539,15 @@ export default defineNuxtPlugin(() => {
       driveSync: {
         configured: computed(() => !!clientId || persistent.value),
         persistent,
-        available,
         account,
         status,
         busy,
         lastSync,
         retryAfter,
         conflicts,
-        needsConfirmation,
-        prepare,
+        initialized,
         connect,
-        confirm,
+
         sync,
         disconnect,
       },

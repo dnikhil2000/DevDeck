@@ -37,6 +37,7 @@ const Editor = defineAsyncComponent(
 const state = reactive(newWorkspace())
 const toast = useToast()
 const route = useRoute()
+const db = getDatabase()
 const router = useRouter()
 const config = useRuntimeConfig()
 const storageError = ref('')
@@ -160,7 +161,7 @@ async function persist() {
     return
   }
   try {
-    await getDatabase().playground.put({ id: 'workspace', value: value.data })
+    await db.playground.put({ id: 'workspace', value: value.data })
     storageError.value = ''
   } catch {
     storageError.value =
@@ -174,7 +175,7 @@ useEventListener('pagehide', () => {
 onMounted(async () => {
   let freshWorkspace = true
   try {
-    const stored = await getDatabase().playground.get('workspace')
+    const stored = await db.playground.get('workspace')
     const parsed = playgroundSchema.safeParse(stored?.value)
     if (parsed.success) {
       Object.assign(state, parsed.data)
@@ -185,7 +186,7 @@ onMounted(async () => {
       'Browser storage is unavailable. Requests are only available in this tab.'
   } finally {
     customProxy.value = (
-      await readSettings().catch(getTemporarySettings)
+      await readSettings(db).catch(getTemporarySettings)
     ).proxyUrl
     if (!disposed) ready.value = true
   }
@@ -234,7 +235,8 @@ function applyLocation(useInitialDraft = false) {
     void router.replace({ query: remaining })
     return
   }
-  if (typeof route.query.request === 'string') openRequest(route.query.request)
+  if (typeof route.query.request === 'string')
+    openRequest(route.query.request)
   if (!route.hash.startsWith('#request=')) return
   try {
     const shared = readShare(route.hash)
@@ -411,9 +413,12 @@ async function inspect(
   assertions: RequestDraft['assertions'],
 ) {
   const { wrap } = await import('comlink')
-  const worker = new Worker(new URL('./response.worker.ts', import.meta.url), {
-    type: 'module',
-  })
+  const worker = new Worker(
+    new URL('./response.worker.ts', import.meta.url),
+    {
+      type: 'module',
+    },
+  )
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const processResponse =
@@ -502,7 +507,9 @@ async function send(viaProxy = false) {
             returned.status +
             ').',
         )
-      const envelope = JSON.parse((await readResponse(returned, started)).text)
+      const envelope = JSON.parse(
+        (await readResponse(returned, started)).text,
+      )
       const parsed = z
         .object({
           status: z.number().int().min(100).max(599),
@@ -846,7 +853,9 @@ async function send(viaProxy = false) {
               :key="activeRequest.bodyType"
               v-model="activeRequest.body"
               label="Request body"
-              :language="activeRequest.bodyType === 'json' ? 'json' : undefined"
+              :language="
+                activeRequest.bodyType === 'json' ? 'json' : undefined
+              "
             />
             <PairEditor
               v-else-if="
@@ -957,7 +966,9 @@ async function send(viaProxy = false) {
             <UFormField
               label="Environment"
               help="Reference a variable with double braces in the URL, headers, auth, or body."
-              ><USelect v-model="state.environment" :items="[...environments]"
+              ><USelect
+                v-model="state.environment"
+                :items="[...environments]"
             /></UFormField>
             <PairEditor
               v-model="environmentRows"
@@ -999,7 +1010,9 @@ async function send(viaProxy = false) {
               variant="outline"
               @click="send(true)"
               >{{
-                customProxy ? 'Send via custom proxy' : 'Send via DevDeck proxy'
+                customProxy
+                  ? 'Send via custom proxy'
+                  : 'Send via DevDeck proxy'
               }}</UButton
             >
             <UButton v-else to="/settings" color="neutral" variant="outline"
@@ -1022,7 +1035,8 @@ async function send(viaProxy = false) {
                     ? 'warning'
                     : 'success'
               "
-              >{{ currentResult.status }} {{ currentResult.statusText }}</UBadge
+              >{{ currentResult.status }}
+              {{ currentResult.statusText }}</UBadge
             >
             <span class="rounded bg-muted px-2 py-1 text-xs text-muted"
               ><span class="sr-only">Duration </span
@@ -1173,7 +1187,8 @@ async function send(viaProxy = false) {
             @update:model-value="shareUrl = ''"
           />
           <p v-if="includeSecrets" class="text-warning">
-            Review the URL, body, header values, and credentials before sharing.
+            Review the URL, body, header values, and credentials before
+            sharing.
           </p>
           <UInput
             v-if="shareUrl"

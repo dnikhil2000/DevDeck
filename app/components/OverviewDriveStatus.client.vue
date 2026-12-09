@@ -1,17 +1,8 @@
 <script setup lang="ts">
 defineProps<{ embedded?: boolean }>()
 const { $driveSync: drive } = useNuxtApp()
-const {
-  account,
-  busy,
-  configured,
-  needsConfirmation,
-  lastSync,
-  conflicts,
-  status,
-  persistent,
-  retryAfter,
-} = drive
+const { account, busy, configured, lastSync, conflicts, status, retryAfter } =
+  drive
 const online = ref(navigator.onLine)
 const now = ref(Date.now())
 useIntervalFn(() => (now.value = Date.now()), 5_000)
@@ -51,7 +42,7 @@ useEventListener(window, 'offline', () => (online.value = false))
             aria-hidden="true"
             class="inline-block size-1.5 shrink-0 rounded-full"
             :class="
-              !online || retryAfter || needsConfirmation || conflicts.length
+              !online || retryAfter || conflicts.length
                 ? 'bg-warning'
                 : account
                   ? 'bg-success'
@@ -62,28 +53,26 @@ useEventListener(window, 'offline', () => (online.value = false))
             {{
               !online
                 ? 'Offline'
-                : needsConfirmation
-                  ? 'Review the first sync in Settings.'
-                  : !configured
-                    ? 'Sync is unavailable.'
-                    : !account
-                      ? busy
-                        ? 'Checking connection…'
-                        : 'Drive disconnected'
-                      : conflicts.length
-                        ? 'Review sync conflicts in Settings.'
-                        : busy
-                          ? 'Syncing…'
-                          : retryAfter
-                            ? 'Sync needs attention'
-                            : 'Connected'
+                : !configured
+                  ? 'Sync is unavailable.'
+                  : !account
+                    ? busy
+                      ? 'Checking connection…'
+                      : 'Using this browser'
+                    : conflicts.length
+                      ? 'Review sync conflicts in Settings.'
+                      : busy
+                        ? 'Syncing…'
+                        : retryAfter
+                          ? 'Sync needs attention'
+                          : 'Connected'
             }}
           </span>
         </p>
       </div>
       <div class="flex shrink-0 flex-wrap justify-end gap-1">
         <UButton
-          v-if="account && !needsConfirmation"
+          v-if="account"
           size="xs"
           color="neutral"
           variant="outline"
@@ -92,35 +81,21 @@ useEventListener(window, 'offline', () => (online.value = false))
           >{{ retryAfter ? 'Retry now' : 'Sync now' }}</UButton
         >
         <UButton
-          v-else-if="reconnect && persistent"
+          v-else-if="configured"
+          to="/login"
           size="xs"
           color="neutral"
           variant="outline"
-          :disabled="!online || busy"
-          @click="drive.connect()"
-          >Reconnect</UButton
+          >{{ reconnect ? 'Reconnect' : 'Connect Google Drive' }}</UButton
         >
         <UButton
-          v-else-if="embedded && persistent && configured && !account && !busy"
+          v-if="account"
+          to="/settings"
           size="xs"
           color="neutral"
-          variant="outline"
-          :disabled="!online"
-          @click="drive.connect()"
-          >Sign in</UButton
+          variant="ghost"
         >
-        <UButton to="/settings" size="xs" color="neutral" variant="ghost">
-          {{
-            reconnect && !persistent
-              ? 'Reconnect'
-              : configured &&
-                  !account &&
-                  !busy &&
-                  !reconnect &&
-                  !(embedded && persistent)
-                ? 'Connect'
-                : 'Settings'
-          }}
+          Settings
         </UButton>
       </div>
     </div>
@@ -146,7 +121,6 @@ useEventListener(window, 'offline', () => (online.value = false))
     <p
       v-if="
         (account || reconnect) &&
-        !needsConfirmation &&
         !busy &&
         !conflicts.length &&
         status &&

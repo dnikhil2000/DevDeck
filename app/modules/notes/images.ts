@@ -9,7 +9,9 @@ export const imageTypes = [
 export const imageDefaults = { maxDimension: 2048, quality: 0.85 }
 export function imagePreferences() {
   try {
-    const data = JSON.parse(localStorage.getItem('devdeck.note-images') || '{}')
+    const data = JSON.parse(
+      localStorage.getItem('devdeck.note-images') || '{}',
+    )
     return {
       maxDimension: Math.min(
         8192,
@@ -21,7 +23,7 @@ export function imagePreferences() {
     return imageDefaults
   }
 }
-export async function storeImage(file: File) {
+export async function storeImage(file: File, db = getDatabase()) {
   if (!imageTypes.includes(file.type))
     throw new Error('Choose a PNG, JPEG, WebP, GIF, or SVG image.')
   const { maxDimension, quality } = imagePreferences()
@@ -58,6 +60,6 @@ export async function storeImage(file: File) {
   if (blob.size > 20 * 1024 * 1024)
     throw new Error('Images must be 20 MiB or smaller after compression.')
   const id = crypto.randomUUID()
-  await getDatabase().noteImages.add({ id, blob, createdAt: Date.now() })
+  await db.noteImages.add({ id, blob, createdAt: Date.now() })
   return id
 }

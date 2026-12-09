@@ -1,4 +1,7 @@
 <script setup lang="ts">
+const workspace = useState('devdeck-workspace', () => 'browser')
+const route = useRoute()
+
 useHead({
   htmlAttrs: { lang: 'en' },
   titleTemplate: (title) => (title ? `${title} · DevDeck` : 'DevDeck'),
@@ -16,6 +19,8 @@ useSeoMeta({ ogSiteName: 'DevDeck', themeColor: '#111823' })
 
 <template>
   <UApp>
-    <NuxtLayout><NuxtPage /></NuxtLayout>
+    <NuxtLayout :key="route.path === '/login' ? 'login' : workspace"
+      ><NuxtPage
+    /></NuxtLayout>
   </UApp>
 </template>

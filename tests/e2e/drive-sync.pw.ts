@@ -81,15 +81,16 @@ async function mockDrive(context: BrowserContext) {
 }
 async function connect(page: Page) {
   await page.goto('/settings')
-  await page.getByRole('button', { name: 'Set up Google Drive' }).click()
-  await page.getByRole('button', { name: 'Connect Google Drive' }).click()
   await page
-    .getByRole('checkbox', {
-      name: 'Merge this device with the selected Google Drive.',
-    })
-    .check()
-  await page.getByRole('button', { name: 'Enable sync' }).click()
-  await expect(page.getByText('Workspace is synced.')).toBeVisible()
+    .getByRole('link', { name: 'Connect Google Drive', exact: true })
+    .last()
+    .click()
+  await expect(page).toHaveURL(/\/login$/)
+  await page.getByRole('button', { name: 'Continue with Google' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(
+    page.getByRole('button', { name: 'Drive connected' }),
+  ).toBeVisible()
 }
 test('merges a note and image across two independent browser workspaces', async ({
   browser,
@@ -99,8 +100,11 @@ test('merges a note and image across two independent browser workspaces', async 
     !process.env.DEVDECK_DRIVE_TEST,
     'Build with a test OAuth client ID and set DEVDECK_DRIVE_TEST=1.',
   )
-  const first = await browser.newContext({ baseURL })
-  const second = await browser.newContext({ baseURL })
+  const first = await browser.newContext({ baseURL, reducedMotion: 'reduce' })
+  const second = await browser.newContext({
+    baseURL,
+    reducedMotion: 'reduce',
+  })
   try {
     await mockDrive(first)
     await mockDrive(second)
@@ -152,7 +156,6 @@ test('merges a note and image across two independent browser workspaces', async 
     await expect(
       page.getByRole('button', { name: 'Drive connected' }),
     ).toBeVisible()
-    await expect(page.getByText('Workspace is synced.')).toBeVisible()
     const other = await second.newPage()
     await connect(other)
     await other.goto('/notes')
@@ -161,8 +164,80 @@ test('merges a note and image across two independent browser workspaces', async 
       other.getByRole('textbox', { name: 'Note content' }),
     ).toContainText('Sync this note')
     await expect(other.getByAltText('synced-image')).toBeVisible()
+    await other.goto('/settings')
+    await other
+      .getByRole('button', { name: 'Sign out of Google Drive' })
+      .click()
+    await other.goto('/notes')
+    await expect(
+      other.getByRole('button', { name: 'New note', exact: true }),
+    ).toBeEnabled()
+    await expect(
+      other.getByRole('treeitem', { name: /Cross-device note/ }),
+    ).toHaveCount(0)
+    await connect(other)
+    await other.goto('/notes')
+    await expect(
+      other.getByRole('treeitem', { name: /Cross-device note/ }),
+    ).toBeVisible()
   } finally {
     await first.close()
     await second.close()
+  }
+})
+
+test('returns from persistent Google sign-in after choosing browser mode', async ({
+  browser,
+  baseURL,
+}) => {
+  test.skip(
+    !process.env.DEVDECK_DRIVE_TEST,
+    'Requires the mocked Drive build.',
+  )
+  const context = await browser.newContext({
+    baseURL,
+    reducedMotion: 'reduce',
+  })
+  let signedIn = false
+  try {
+    await mockDrive(context)
+    await context.route('**/api/drive-auth/session', (route) => {
+      if (route.request().method() === 'DELETE') signedIn = false
+      return route.fulfill({
+        json: {
+          persistent: true,
+          ...(signedIn && {
+            auth: { token: 'test-only', expiresAt: Date.now() + 3_600_000 },
+          }),
+        },
+      })
+    })
+    await context.route('**/api/drive-auth/start', (route) => {
+      signedIn = true
+      return route.fulfill({
+        status: 303,
+        headers: { location: '/login?drive=connected' },
+      })
+    })
+    const page = await context.newPage()
+    await page.goto('/login')
+    await expect(
+      page.getByRole('button', { name: 'Continue with Google' }),
+    ).toBeEnabled()
+    await page
+      .getByRole('button', { name: 'Continue without signing in' })
+      .click()
+    await expect(page).toHaveURL(/\/$/)
+    await page
+      .getByRole('link', { name: 'Connect Google Drive' })
+      .first()
+      .click()
+    await page.getByRole('button', { name: 'Continue with Google' }).click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(
+      page.getByRole('button', { name: 'Drive connected' }),
+    ).toBeVisible()
+  } finally {
+    await context.close()
   }
 })

@@ -114,7 +114,7 @@ describe('Google Drive authorization routes', () => {
       code: 'test-code',
     }
     expect(await handlers.callback(event)).toEqual({
-      url: '/settings',
+      url: '/login?drive=connected',
       status: 303,
     })
     const cookie = event.cookies.get('devdeck-google-session')
@@ -147,7 +147,7 @@ describe('Google Drive authorization routes', () => {
       code: 'test-code',
     }
     expect(await handlers.callback(event)).toEqual({
-      url: '/settings?drive=' + reason,
+      url: '/login?drive=' + reason,
       status: 303,
     })
     expect(event.cookies.has('devdeck-google-session')).toBe(false)
@@ -160,7 +160,7 @@ describe('Google Drive authorization routes', () => {
     await handlers.start(event)
     event.query = { state: 'wrong', code: 'forged' }
     expect(await handlers.callback(event)).toEqual({
-      url: '/settings?drive=state',
+      url: '/login?drive=state',
       status: 303,
     })
     event.headers.origin = 'https://other.example'

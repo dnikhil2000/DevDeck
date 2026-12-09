@@ -22,14 +22,20 @@ import {
 } from '@tiptap/extension-details'
 import { common, createLowlight } from 'lowlight'
 import NoteImage from './NoteImage.vue'
+import { getDatabase } from '~/utils/database'
 import { imagePreferences, imageTypes, storeImage } from './images'
 import { NoteFind, noteFindKey, type FindUpdate } from './note-find'
 
+const db = getDatabase()
 const props = defineProps<{
   content: JSONContent
   titles: { id: string; title: string }[]
 }>()
-const emit = defineEmits<{ update: [JSONContent]; blur: []; open: [string] }>()
+const emit = defineEmits<{
+  update: [JSONContent]
+  blur: []
+  open: [string]
+}>()
 const toast = useToast()
 const error = ref('')
 const picker = ref<HTMLInputElement>()
@@ -97,7 +103,11 @@ const callout = Node.create({
     return [{ tag: 'aside[data-callout]' }]
   },
   renderHTML({ HTMLAttributes }) {
-    return ['aside', mergeAttributes(HTMLAttributes, { 'data-callout': '' }), 0]
+    return [
+      'aside',
+      mergeAttributes(HTMLAttributes, { 'data-callout': '' }),
+      0,
+    ]
   },
 })
 const words = ref(0)
@@ -156,13 +166,16 @@ async function insertFiles(files: File[], target: Editor, position?: number) {
     )
       toast.add({ title: 'Browser storage is nearly full', color: 'warning' })
     for (const file of files) {
-      const imageId = await storeImage(file)
+      const imageId = await storeImage(file, db)
       if (target.isDestroyed) return
       const node = {
         type: 'noteImage',
         attrs: { imageId, alt: file.name.replace(/\.[^.]+$/, '') },
       }
-      if (position !== undefined && position <= target.state.doc.content.size) {
+      if (
+        position !== undefined &&
+        position <= target.state.doc.content.size
+      ) {
         target.chain().focus().insertContentAt(position, node).run()
         position = undefined
       } else target.chain().focus().insertContent(node).run()
@@ -1032,7 +1045,9 @@ function findShortcut(event: KeyboardEvent) {
           variant="ghost"
           @click="editor.chain().focus().toggleItalic().run()"
           >Italic</UButton
-        ><UButton size="xs" variant="ghost" @click="externalLink">Link</UButton>
+        ><UButton size="xs" variant="ghost" @click="externalLink"
+          >Link</UButton
+        >
       </div></BubbleMenu
     >
     <div v-if="editor?.isActive('table')" class="flex flex-wrap gap-1">
@@ -1102,7 +1117,9 @@ function findShortcut(event: KeyboardEvent) {
       v-if="headings.length"
       class="rounded-lg border border-default bg-muted/40 px-3 py-2.5 text-sm"
     >
-      <summary class="cursor-pointer font-medium text-muted hover:text-default">
+      <summary
+        class="cursor-pointer font-medium text-muted hover:text-default"
+      >
         Outline
       </summary>
       <nav aria-label="Note outline" class="mt-2 max-h-56 overflow-auto">

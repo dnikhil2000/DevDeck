@@ -18,6 +18,7 @@ const CodeEditor = defineAsyncComponent(() => import('./CodeEditor.vue'))
 const JsonTree = defineAsyncComponent(() => import('./JsonTree.vue'))
 const CronBuilder = defineAsyncComponent(() => import('./CronBuilder.vue'))
 const toast = useToast()
+const db = getDatabase()
 const initial = () => {
   const value = initialState(props.slug, props.sample)
   if (props.slug === 'cron-explainer') value.zones = 'UTC'
@@ -131,7 +132,7 @@ const compactInput = computed(() =>
 
 onMounted(async () => {
   try {
-    const saved = await getDatabase().toolStates.get(props.slug)
+    const saved = await db.toolStates.get(props.slug)
     if (saved && !disposed)
       Object.assign(state, toolStateSchema.parse(saved.value))
   } catch {
@@ -154,12 +155,10 @@ function persist() {
   clearTimeout(saveTimer)
   saveTimer = undefined
   const value = snapshot()
-  void getDatabase()
-    .toolStates.put({ id: props.slug, value })
-    .catch(() => {
-      storageError.value =
-        'Could not save this tool’s settings in browser storage.'
-    })
+  void db.toolStates.put({ id: props.slug, value }).catch(() => {
+    storageError.value =
+      'Could not save this tool’s settings in browser storage.'
+  })
 }
 
 function releaseResult() {
@@ -369,7 +368,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <p v-if="!ready" role="status" class="text-muted">Loading local workspace…</p>
+  <p v-if="!ready" role="status" class="text-muted">
+    Loading local workspace…
+  </p>
   <div v-else class="space-y-5" @keydown.capture="runShortcut">
     <div
       v-if="pendingHandoff"
@@ -446,7 +447,9 @@ onBeforeUnmount(() => {
     <div v-if="liveRegex" class="space-y-3">
       <div class="grid gap-3 sm:grid-cols-[1fr_10rem]">
         <div class="space-y-2">
-          <label for="regex-pattern" class="text-sm font-medium">Pattern</label>
+          <label for="regex-pattern" class="text-sm font-medium"
+            >Pattern</label
+          >
           <CodeEditor
             id="regex-pattern"
             v-model="state.pattern"
@@ -644,7 +647,10 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
-    <div v-if="liveRegex && result?.matches" class="grid gap-4 lg:grid-cols-2">
+    <div
+      v-if="liveRegex && result?.matches"
+      class="grid gap-4 lg:grid-cols-2"
+    >
       <section class="min-w-0 rounded-lg border border-default p-4">
         <h2 class="mb-2 font-semibold">Matches and groups</h2>
         <p class="mb-2 text-sm text-muted">

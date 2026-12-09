@@ -40,7 +40,7 @@ Editor preferences control the maximum dimensions and compression quality for la
 
 ### Persistent Google sign-in
 
-The Google button in the workspace header connects Drive when persistent login is configured. The first connection still asks before merging local data. Later visits restore the connection from an encrypted, HTTP-only cookie for up to 30 days after the last successful refresh. Google can expire or revoke authorization earlier. External Google OAuth projects in Testing expire Drive refresh tokens after seven days. Signing out clears the connection and keeps local workspace data. This app keeps a browser workspace linked to one Google account until its local data is cleared.
+Use **Connect Google Drive** in the workspace header or Settings to open DevDeck’s Google sign-in page. Signing in merges eligible data from browser mode with the selected account’s Drive workspace. Signing out switches back to browser mode immediately. Later visits can restore the Drive connection from an encrypted, HTTP-only cookie for up to 30 days after the last successful refresh. Google can expire or revoke authorization earlier. External Google OAuth projects in Testing expire Drive refresh tokens after seven days.
 
 Add both callback URLs to the OAuth web client's **Authorized redirect URIs**.
 
@@ -49,20 +49,20 @@ Add both callback URLs to the OAuth web client's **Authorized redirect URIs**.
 
 For local development, set `NUXT_GOOGLE_DRIVE_CLIENT_SECRET` and `NUXT_GOOGLE_DRIVE_SESSION_KEY` in the ignored `.env` file, alongside `NUXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID`. Use a fresh OAuth client secret and a randomly generated session key of at least 32 characters. For Cloudflare Pages, configure `GOOGLE_DRIVE_CLIENT_SECRET` and `GOOGLE_DRIVE_SESSION_KEY` as encrypted production bindings. Supply `NUXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID` to the build and deploy the Nitro Pages output. Use a separate session key for each environment.
 
-Without the server credentials, DevDeck continues to use the browser-only connection described below. Active workspaces check Drive about every 15 seconds. Saved changes also trigger a debounced sync. Automatic sync pauses while certain editable forms are open and resumes when safe.
+Without the server credentials, DevDeck uses the Google popup flow described below. Active workspaces check Drive about every 15 seconds. Saved changes also trigger a debounced sync. Automatic sync pauses while certain editable forms are open and resumes when safe.
 
-### Browser-only connection
+### Google sign-in without server credentials
 
 Sync uses the connected user's personal Drive app-data folder and the narrow `drive.appdata` permission. DevDeck sends files directly from the browser to Google. IndexedDB stays available offline. The short-lived browser authorization stays in session storage so refreshing the same tab keeps the connection. Connect the same Google account on each device. Reconnect after closing the tab or when Google authorization expires.
 
 1. In Google Cloud Console, enable the Google Drive API and configure the OAuth consent screen. Add your accounts as test users while the app is in testing.
 2. Create an OAuth client of type **Web application** and add your exact Cloudflare site origin and any local development origin to **Authorized JavaScript origins**. For local development with Nuxt on port 3000, add `http://localhost:3000`.
 3. Set `NUXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID` to the public OAuth client ID before building the site for Cloudflare. The browser token flow uses no client secret. Leave the variable empty to disable Drive sync.
-4. Open **Settings → Google Drive sync**, set up Google sign-in, connect the intended account, and confirm the first merge. Use **Sync now** to sync immediately. DevDeck also checks periodically while open and resumes after reconnecting to the network. Automatic pulls wait while Settings, Toolbox, API Playground, or Mock API forms are open so they do not replace an active form.
+4. Open **Settings → Google Drive sync**, choose **Connect Google Drive**, and sign in with your Google account. Use **Sync now** to sync immediately. DevDeck also checks periodically while open and resumes after reconnecting to the network. Automatic pulls wait while Settings, Toolbox, API Playground, or Mock API forms are open so they do not replace an active form.
 
 Sync includes notes and Trash state, images, mock project definitions and rows, saved API request metadata, Toolbox preferences and saved regex patterns, and general preferences. Saved API requests retain their name, method, folder, and HTTP origin on another device. Full URLs, query values, request headers and bodies, auth values, environment values, request history, raw Toolbox inputs, proxy URLs, and public-mock management tokens stay device-local. Workspace notes and mock values are uploaded as entered, so use care with secrets in free text.
 
-Edits are journaled in Drive. Concurrent note edits are preserved as conflict copies. Settings also offers a downloadable JSON file of competing versions and a local export of syncable records and images. The export is separate from the existing Settings backup. Journals and uploaded images consume Drive space, including previous versions. Disconnecting stops the current session and keeps local and Drive copies. To remove remote data, use Google Drive's connected-app controls. Clearing browser workspace data disconnects the session and clears the local workspace only.
+Edits are journaled in Drive. Concurrent note edits are preserved as conflict copies. Settings also offers a downloadable JSON file of competing versions and a local export of syncable records and images. The export is separate from the existing Settings backup. Journals and uploaded images consume Drive space, including previous versions. Signing out keeps the browser workspace available and hides the Drive workspace until you reconnect. To remove remote data, use Google Drive's connected-app controls. Clearing workspace data signs you out and clears the active workspace’s local copy.
 
 For the two-browser test with mocked Google endpoints, build with a dummy OAuth client ID, set `DEVDECK_DRIVE_TEST=1`, and run `pnpm exec playwright test tests/e2e/drive-sync.pw.ts`.
 

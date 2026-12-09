@@ -9,6 +9,7 @@ import {
 
 import {
   clearData,
+  getDatabase,
   getTemporarySettings,
   setTemporarySettings,
   exportData,
@@ -67,7 +68,9 @@ async function loadSettings() {
   } catch (error) {
     console.error('DevDeck storage failed to open:', error)
     storageErrorDetail.value =
-      error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+      error instanceof Error
+        ? `${error.name}: ${error.message}`
+        : String(error)
     state.value = getTemporarySettings()
     storageError.value =
       'Preferences are available for this tab. Browser storage could not be opened, so changes and backups cannot be saved.'
@@ -111,7 +114,9 @@ async function save(event: { data: Settings }) {
       else await writeSettings(event.data)
       color.preference = event.data.theme
     },
-    storageError.value ? 'Preferences applied for this tab' : 'Settings saved',
+    storageError.value
+      ? 'Preferences applied for this tab'
+      : 'Settings saved',
   )
 }
 
@@ -142,8 +147,9 @@ async function restore(event: Event) {
 
 async function clear() {
   await perform(async () => {
+    const db = getDatabase()
     if (!(await $driveSync.disconnect())) return
-    state.value = await clearData()
+    state.value = await clearData(db)
     color.preference = state.value.theme
     clearOpen.value = false
   }, 'Workspace data cleared')
@@ -214,7 +220,10 @@ watch(
             <USelect v-model="state.tabSize" :items="tabOptions" />
           </UFormField>
         </div>
-        <USwitch v-model="state.wordWrap" label="Wrap long lines in editors" />
+        <USwitch
+          v-model="state.wordWrap"
+          label="Wrap long lines in editors"
+        />
         <UFormField
           label="Custom proxy URL"
           name="proxyUrl"
@@ -242,7 +251,8 @@ watch(
                 unit: 'kilobyte',
                 maximumFractionDigits: 1,
               }).format(usage / 1000)
-        }}. Importing a backup replaces the saved data included in that backup.
+        }}. Importing a backup replaces the saved data included in that
+        backup.
       </p>
       <div class="flex flex-wrap gap-3">
         <UButton

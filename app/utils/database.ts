@@ -2,7 +2,10 @@ import type { PublishedMock } from '../../shared/mock/publishing'
 import type { Note, NoteImage } from '../../shared/notes'
 import type { SyncState } from '../modules/drive/sync'
 import type { Dataset, Project } from '../../shared/mock/schema'
-import { playgroundSchema, type PlaygroundState } from '../../shared/playground'
+import {
+  playgroundSchema,
+  type PlaygroundState,
+} from '../../shared/playground'
 import type { ToolSlug } from '../modules/toolbox/catalog'
 import type { ToolState } from '../modules/toolbox/utils/types'
 import { Dexie, type EntityTable } from 'dexie'
@@ -70,11 +73,27 @@ export function setTemporarySettings(value: Settings) {
   temporarySettings = settingsSchema.parse(value)
 }
 
-let database: ReturnType<typeof createDatabase> | undefined
+const databases = new Map<string, ReturnType<typeof createDatabase>>()
+let activeDatabase = 'DevDeck-Browser'
+
+export function workspaceDatabase(name: string) {
+  let db = databases.get(name)
+  if (!db) {
+    db = createDatabase(name)
+    databases.set(name, db)
+  }
+  return db
+}
+
+export function selectWorkspaceDatabase(
+  db: ReturnType<typeof createDatabase>,
+) {
+  activeDatabase = db.name
+}
 export function getDatabase() {
   if (typeof window === 'undefined')
     throw new Error('DevDeck storage is available in the browser.')
-  return (database ??= createDatabase())
+  return workspaceDatabase(activeDatabase)
 }
 
 /**
@@ -82,8 +101,7 @@ export function getDatabase() {
  * first query. Call from a client-only plugin (e.g. plugins/db.client.ts).
  * Returns the database, or throws a readable error.
  */
-export async function openDatabase() {
-  const db = getDatabase()
+export async function openDatabase(db = getDatabase()) {
   if (db.isOpen()) return db
   try {
     await db.open()
@@ -124,8 +142,8 @@ export async function openDatabase() {
 // instance while the old connection stays open, which causes "blocked".
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
-    database?.close()
-    database = undefined
+    for (const db of databases.values()) db.close()
+    databases.clear()
   })
 }
 
@@ -206,7 +224,9 @@ export async function importData(input: unknown, db = getDatabase()) {
         )
         await db.mockData.bulkPut(
           data.mocks.flatMap((mock) =>
-            mock.rows ? [{ slug: mock.definition.slug, rows: mock.rows }] : [],
+            mock.rows
+              ? [{ slug: mock.definition.slug, rows: mock.rows }]
+              : [],
           ),
         )
       }
@@ -243,7 +263,18 @@ export async function clearData(db = getDatabase()) {
       await db.mockPublications.clear()
       await db.notes.clear()
       await db.noteImages.clear()
+      const legacyLink =
+        db.name === 'DevDeck'
+          ? await db.driveSync.get('workspace')
+          : undefined
       await db.driveSync.clear()
+      if (legacyLink)
+        await db.driveSync.put({
+          id: 'workspace',
+          account: legacyLink.account,
+          base: {},
+          journals: {},
+        })
       await db.mockProjects.clear()
       await db.mockData.clear()
       await db.settings.clear()
@@ -254,7 +285,12 @@ export async function clearData(db = getDatabase()) {
   if (typeof localStorage !== 'undefined') {
     for (const key of Object.keys(localStorage)) {
       if (
-        key.startsWith('devdeck.notes.') ||
+        key.startsWith(
+          db.name === 'DevDeck'
+            ? 'devdeck.notes.draft.'
+            : 'devdeck.notes.draft-' + db.name + '.',
+        ) ||
+        key === 'devdeck.notes.layout' ||
         key === 'devdeck.note-editor' ||
         key === 'devdeck.note-images' ||
         key === 'devdeck.browser.workspace'

@@ -25,7 +25,8 @@ export default defineNuxtConfig({
     googleDriveSessionKey: '',
     public: {
       proxyAvailable: false,
-      googleDriveClientId: process.env.NUXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID || '',
+      googleDriveClientId:
+        process.env.NUXT_PUBLIC_GOOGLE_DRIVE_CLIENT_ID || '',
     },
   },
   site: {
@@ -40,7 +41,12 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   telemetry: false,
   image: { provider: 'none' },
-  fonts: { families: [{ name: 'Inter', provider: 'none' }] },
+  fonts: {
+    families: ['Inter', 'Space Grotesk', 'JetBrains Mono'].map((name) => ({
+      name,
+      provider: 'none',
+    })),
+  },
   icon: {
     provider: 'none',
     clientBundle: {
@@ -70,6 +76,7 @@ export default defineNuxtConfig({
     '/notes': { ssr: false, prerender: true, robots: false },
     '/playground': { ssr: false, prerender: true, robots: false },
     '/settings': { prerender: true, robots: false },
+    '/login': { prerender: true, robots: false },
   },
   vite: {
     worker: { format: 'es' },
